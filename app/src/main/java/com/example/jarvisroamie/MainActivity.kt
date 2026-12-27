@@ -386,35 +386,14 @@ class FileFinder(private val context: Context) {
     private fun searchDirectory(
         directory: File,
         tokens: List<String>,
+        private fun searchDirectory(
+        directory: File,
+        tokens: List<String>,
         visited: HashSet<String>,
         maxDepth: Int,
         depth: Int = 0
     ): Pair<File, Int>? {
-        if (depth > maxDe        var bestFile: File? = null
-        var bestScore = 0
-        val visited = HashSet<String>()
-
-        directories.forEach { directory ->
-            val result = searchDirectory(
-                directory = directory,
-                tokens = tokens,
-                visited = visited,
-                maxDepth = if (directory == root) 2 else 4
-            )
-
-            if (result != null && result.second > bestScore) {
-                bestFile = result.first
-                bestScore = result.second
-            }
-        }
-
-        val selectedFile = bestFile
-
-        return if (selectedFile != null) {
-            openFile(selectedFile)
-        } else {
-            "No matching file was found, sir."
-        }pth || !visited.add(directory.absolutePath)) {
+        if (depth > maxDepth || !visited.add(directory.absolutePath)) {
             return null
         }
 
@@ -444,8 +423,12 @@ class FileFinder(private val context: Context) {
                     }
                 }
 
-                if (score > 0 && (best == null || score > best.second)) {
-                    best = file to score
+                if (score > 0) {
+                    val currentBest = best
+
+                    if (currentBest == null || score > currentBest.second) {
+                        best = file to score
+                    }
                 }
             } else if (file.isDirectory) {
                 val result = searchDirectory(
@@ -456,19 +439,43 @@ class FileFinder(private val context: Context) {
                     depth = depth + 1
                 )
 
-                if (
-                    result != null &&
-                    (best == null || result.second > best.second)
-                ) {
-                    best = result
+                if (result != null) {
+                    val currentBest = best
+
+                    if (currentBest == null || result.second > currentBest.second) {
+                        best = result
+                    }
                 }
             }
         }
 
         return best
-    }
+        }    visited: HashSet<String>,
+        maxDepth: Int,
+        depth: Int = 0
+    ): Pair<File, Int>? {
+        if (depth > maxDe        var bestFile: File? = null
+        var bestScore = 0
+        val visited = HashSet<String>()
 
-    private fun openFile(file: File): String {
+        directories.forEach { directory ->
+            val result = searchDirectory(
+                directory = directory,
+                tokens = tokens,
+                visited = visited,
+                maxDepth = if (directory == root) 2 else 4
+            )
+
+            if (result != null && result.second > bestScore) {
+                bestFile = result.first
+                bestScore = result.second
+            }
+        }
+
+        val selectedFile = bestFile
+
+        return if (selectedFile != null) {
+    File): String {
         return try {
             val uri = FileProvider.getUriForFile(
                 context,
