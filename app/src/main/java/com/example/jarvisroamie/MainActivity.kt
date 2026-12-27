@@ -3941,14 +3941,12 @@ class MainActivity :
                             )
                         )
                     }
-                } else {
-                    requestPermissions(
+                }                 } else {
+                    permissionLauncher.launch(
                         arrayOf(
                             Manifest.permission.READ_EXTERNAL_STORAGE
-                        ),
-                        201
+                        )
                     )
-                }
             }
         )
         permissionPanel.addView(
