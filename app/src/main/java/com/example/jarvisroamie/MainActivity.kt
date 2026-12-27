@@ -4471,12 +4471,12 @@ class MainActivity :
         }
 
         if (requiredPermissions.isNotEmpty()) {
-            requestPermissions(
-                requiredPermissions.toTypedArray(),
-                200
+            permissionLauncher.launch(
+                requiredPermissions.toTypedArray()
             )
             return
         }
+        
 
         textToSpeech?.stop()
 
@@ -4494,28 +4494,7 @@ class MainActivity :
         moveTaskToBack(true)
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(
-            requestCode,
-            permissions,
-            grantResults
-        )
-
-        refreshDashboard()
-
-        if (
-            requestCode == 200 &&
-            checkSelfPermission(
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-            summonOverlay()
-        }
-    }
+   
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
