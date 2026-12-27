@@ -1,7 +1,7 @@
 package com.example.jarvisroamie
 
 import android.Manifest
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -39,7 +39,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
-class MainActivity : Activity(), TextToSpeech.OnInitListener {
+class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private lateinit var memory: MemoryStore
     private lateinit var brain: AiBrain
