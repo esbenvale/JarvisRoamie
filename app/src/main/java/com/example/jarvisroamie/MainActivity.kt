@@ -380,7 +380,17 @@ class FileFinder(private val context: Context) {
 
         directories.add(root)
 
-        var bestFile: File? = null
+     
+    }
+
+    private fun searchDirectory(
+        directory: File,
+        tokens: List<String>,
+        visited: HashSet<String>,
+        maxDepth: Int,
+        depth: Int = 0
+    ): Pair<File, Int>? {
+        if (depth > maxDe        var bestFile: File? = null
         var bestScore = 0
         val visited = HashSet<String>()
 
@@ -398,21 +408,13 @@ class FileFinder(private val context: Context) {
             }
         }
 
-        return if (bestFile != null) {
-            openFile(bestFile)
+        val selectedFile = bestFile
+
+        return if (selectedFile != null) {
+            openFile(selectedFile)
         } else {
             "No matching file was found, sir."
-        }
-    }
-
-    private fun searchDirectory(
-        directory: File,
-        tokens: List<String>,
-        visited: HashSet<String>,
-        maxDepth: Int,
-        depth: Int = 0
-    ): Pair<File, Int>? {
-        if (depth > maxDepth || !visited.add(directory.absolutePath)) {
+        }pth || !visited.add(directory.absolutePath)) {
             return null
         }
 
