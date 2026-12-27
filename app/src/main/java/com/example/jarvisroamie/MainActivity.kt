@@ -3442,6 +3442,24 @@ class MainActivity :
     ComponentActivity(),
     TextToSpeech.OnInitListener {
 
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        refreshDashboard()
+
+        val microphoneGranted = permissions[
+            Manifest.permission.RECORD_AUDIO
+        ] ?: (
+            checkSelfPermission(
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            )
+
+        if (microphoneGranted) {
+            summonOverlay()
+        }
+    }
+
     private lateinit var memory: MemoryStore
     private lateinit var brain: AiBrain
     private lateinit var hudView: JarvisHudView
