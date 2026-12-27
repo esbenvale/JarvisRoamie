@@ -734,3 +734,423 @@ class JarvisOverlayService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy(){h.removeCallbacksAndMessages(null);exec.shutdownNow();sr?.destroy();tts.stop();tts.shutdown();if(::root.isInitialized&&root.isAttachedToWindow)wm.removeView(root);super.onDestroy()}
     override fun onBind(i:Intent?)=null
 }
+// ============================================================================
+// 8. OG J.A.R.V.I.S. HUD — MAIN ACTIVITY
+// ============================================================================
+
+class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    private lateinit var memory: MemoryStore
+    private lateinit var brain: AiBrain
+    private lateinit var hud: JarvisHudView
+    private lateinit var conOut: TextView
+    private lateinit var memL: TextView
+    private lateinit var statL: TextView
+    private var tts: TextToSpeech? = null
+    private var ttsOk = false
+    private val exec = Executors.newSingleThreadExecutor()
+    private val hh = Handler(Looper.getMainLooper())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        memory = MemoryStore(this)
+        brain = AiBrain(this, memory)
+        tts = TextToSpeech(this, this)
+
+        val C = Color.parseColor("#00D4FF")
+        val BG = Color.parseColor("#060D1A")
+        val PN = Color.parseColor("#0C1A2E")
+        val BD = Color.parseColor("#1A3A5C")
+
+        val sc = ScrollView(this).apply { setBackgroundColor(BG) }
+        val L = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 40, 32, 40)
+        }
+        sc.addView(L)
+
+        fun lbl(t: String, sz: Float = 13f, c: Int = C) = TextView(this).apply {
+            text = t; textSize = sz; setTextColor(c); setPadding(0, 16, 0, 6)
+        }
+        fun inp(h: String) = EditText(this).apply {
+            hint = h; setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#446688"))
+            setBackgroundColor(PN); setPadding(20, 18, 20, 18)
+        }
+        fun btn(t: String, bg: String, act: () -> Unit) = Button(this).apply {
+            text = t; setTextColor(Color.BLACK)
+            setBackgroundColor(Color.parseColor(bg))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 12 }
+            setOnClickListener { act() }
+        }
+        fun pnl() = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 16, 20, 16)
+            background = GradientDrawable().apply {
+                setColor(PN); setStroke(1, BD); cornerRadius = 16f
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 16 }
+        }
+
+        // Title + status
+        L.addView(lbl("J . A . R . V . I . S .", 22f, C))
+        statL = lbl("", 11f, Color.parseColor("#5599BB"))
+        L.addView(statL)
+
+        // Central HUD ring
+        hud = JarvisHudView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(260)
+            ).apply { topMargin = 12 }
+        }
+        L.addView(hud)
+
+        // Command console
+        val cp = pnl()
+        cp.addView(lbl("COMMAND CONSOLE", 14f, C))
+        val ci = inp("open spotify / help me / system status...")
+        cp.addView(ci)
+        val cr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 8 }
+        }
+        cr.addView(btn("RUN", "#00D4FF") {
+            runCmd(ci.text.toString()); ci.setText("")
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        })
+        cr.addView(btn("🎤 SPEAK", "#00E676") {
+            voiceIn()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { marginStart = 8 }
+        })
+        cp.addView(cr)
+        conOut = lbl("Systems online, sir.", 12f, Color.parseColor("#B0E0FF"))
+        cp.addView(conOut)
+        L.addView(cp)
+
+        // Quick actions
+        val qp = pnl()
+        qp.addView(lbl("QUICK ACTIONS", 14f, C))
+        val g = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun qaRow(vararg items: Triple<String, String, () -> Unit>) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = 6 }
+            }
+            items.forEach { (l, c, a) ->
+                row.addView(Button(this).apply {
+                    text = l; textSize = 11f
+                    setTextColor(Color.WHITE)
+                    setBackgroundColor(Color.parseColor(c))
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    ).apply { marginEnd = 4 }
+                    setOnClickListener { a() }
+                })
+            }
+            g.addView(row)
+        }
+        qaRow(
+            Triple("⚡FLASH", "#1A3A5C") { runCmd("flashlight on") },
+            Triple("⏱TIMER", "#1A3A5C") { runCmd("set timer for 5 minutes") },
+            Triple("📷CAM", "#1A3A5C") { runCmd("open camera") }
+        )
+        qaRow(
+            Triple("📱SCREEN", "#2A1A5C") { readScreen() },
+            Triple("🗺NAV", "#1A3A5C") { runCmd("navigate to nearest gas station") },
+            Triple("🔊VOL+", "#1A3A5C") { runCmd("volume up") }
+        )
+        qp.addView(g)
+        L.addView(qp)
+
+        // Orb character picker
+        val chp = pnl()
+        chp.addView(lbl("ORB CHARACTER", 14f, C))
+        val chr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(
+            "⚛️ARC" to OrbCharacter.ARC_REACTOR,
+            "👁️HAL" to OrbCharacter.HAL_EYE,
+            "🤖BOT" to OrbCharacter.CUTE_BOT,
+            "●DOT" to OrbCharacter.PULSE_DOT,
+            "△TRI" to OrbCharacter.TRIANGLE
+        ).forEach { (l, ch) ->
+            chr.addView(Button(this).apply {
+                text = l; textSize = 10f
+                val act = memory.getCharacter() == ch
+                setTextColor(if (act) Color.BLACK else C)
+                setBackgroundColor(if (act) C else PN)
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { marginEnd = 4 }
+                setOnClickListener {
+                    memory.saveCharacter(ch)
+                    Toast.makeText(this@MainActivity, "Orb: ${ch.name}", Toast.LENGTH_SHORT).show()
+                    recreate()
+                }
+            })
+        }
+        chp.addView(chr)
+        L.addView(chp)
+
+        // Overlay controls
+        val op = pnl()
+        op.addView(lbl("FLOATING OVERLAY (OPTIONAL)", 14f, C))
+        op.addView(lbl("If blocked, use console above.", 11f, Color.parseColor("#667788")))
+        op.addView(btn("SUMMON OVERLAY", "#00D4FF") { summon() })
+        op.addView(btn("DISMISS", "#FF5252") {
+            stopService(Intent(this, JarvisOverlayService::class.java))
+        })
+        L.addView(op)
+
+        // Permissions
+        val pp = pnl()
+        pp.addView(lbl("PERMISSIONS", 14f, C))
+        pp.addView(btn("📁 ALL FILES ACCESS", "#FFD54F") {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    startActivity(Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    ))
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
+            } else {
+                requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 201)
+            }
+        })
+        pp.addView(btn("♿ SCREEN HELPER", "#B388FF") {
+            Toast.makeText(this, "Turn ON J.A.R.V.I.S. On-Screen Helper", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        L.addView(pp)
+
+        // AI config
+        val ap = pnl()
+        ap.addView(lbl("AI BRAIN (OPTIONAL • FREE)", 14f, C))
+        val presets = listOf("OFFLINE", "GROQ", "GEMINI", "OLLAMA", "CUSTOM")
+        val spin = Spinner(this).apply {
+            setBackgroundColor(PN)
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, presets)
+        }
+        ap.addView(spin)
+        val cfg = memory.getAiConfig()
+        val epI = inp("Endpoint"); val mdI = inp("Model"); val kyI = inp("API Key")
+        epI.setText(cfg.endpoint); mdI.setText(cfg.model); kyI.setText(cfg.apiKey)
+        ap.addView(btn("AUTO-FILL", "#80CBC4") {
+            when (spin.selectedItemPosition) {
+                0 -> { epI.setText(""); mdI.setText("") }
+                1 -> { epI.setText("https://api.groq.com/openai/v1/chat/completions"); mdI.setText("llama-3.3-70b-versatile") }
+                2 -> { epI.setText("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"); mdI.setText("gemini-2.0-flash") }
+                3 -> { epI.setText("http://192.168.1.100:11434/v1/chat/completions"); mdI.setText("llama3.2") }
+                4 -> { epI.setText("https://openrouter.ai/api/v1/chat/completions"); mdI.setText("meta-llama/llama-3.3-70b-instruct:free") }
+            }
+        })
+        ap.addView(lbl("Endpoint", 11f, Color.parseColor("#667788"))); ap.addView(epI)
+        ap.addView(lbl("Model", 11f, Color.parseColor("#667788"))); ap.addView(mdI)
+        ap.addView(lbl("Key", 11f, Color.parseColor("#667788"))); ap.addView(kyI)
+        ap.addView(btn("SAVE AI", "#00E676") {
+            val mode = listOf("OFFLINE","GROQ","GEMINI","OLLAMA","CUSTOM")[spin.selectedItemPosition]
+            memory.saveAiConfig(AiConfig(mode, epI.text.toString(), kyI.text.toString(), mdI.text.toString()))
+            Toast.makeText(this, "Saved ($mode)", Toast.LENGTH_SHORT).show()
+        })
+        L.addView(ap)
+
+        // Commitments
+        val mp = pnl()
+        mp.addView(lbl("COMMITMENTS", 14f, C))
+        memL = lbl("", 12f, Color.parseColor("#B0E0FF"))
+        mp.addView(memL)
+        mp.addView(btn("CLEAR ALL", "#FFAB00") { memory.clearAllCommitments(); refresh() })
+        L.addView(mp)
+
+        setContentView(sc)
+        startHudUpdater()
+        refresh()
+    }
+
+    private fun startHudUpdater() {
+        hh.postDelayed(object : Runnable {
+            override fun run() {
+                try {
+                    val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
+                    hud.batteryPct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    hud.timeText = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                    val st = StatFs(Environment.getDataDirectory().path)
+                    hud.storageText = "${(st.availableBlocksLong * st.blockSizeLong) / (1024L * 1024L * 1024L)}GB"
+                    val mi = ActivityManager.MemoryInfo()
+                    (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+                    hud.ramText = "${mi.availMem / (1024L * 1024L)}MB"
+                    try {
+                        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+                        hud.netText = when {
+                            caps == null -> "OFF"
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "WiFi"
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "4G"
+                            else -> "NET"
+                        }
+                    } catch (_: Exception) { hud.netText = "NET" }
+                } catch (_: Exception) {}
+                hh.postDelayed(this, 2000L)
+            }
+        }, 500L)
+    }
+
+    private fun runCmd(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        conOut.text = "YOU: $t\nJ.A.R.V.I.S.: Processing..."
+        exec.execute {
+            val r = brain.think(t)
+            runOnUiThread {
+                conOut.text = "YOU: $t\nJ.A.R.V.I.S.: ${r.speech}"
+                if (ttsOk) tts?.speak(r.speech, TextToSpeech.QUEUE_FLUSH, null, "app")
+                refresh()
+            }
+        }
+    }
+
+    private fun readScreen() {
+        val acc = JarvisAccessibilityService.instance
+        if (acc == null) {
+            conOut.text = "J.A.R.V.I.S.: Enable On-Screen Helper in Permissions first, sir."
+            return
+        }
+        val items = acc.readScreenElements(30)
+        if (items.isEmpty()) {
+            conOut.text = "J.A.R.V.I.S.: No labeled elements visible, sir."
+            return
+        }
+        val list = items.joinToString("\n") {
+            "${if (it.clickable) "[BTN]" else "[TXT]"} ${it.label}"
+        }
+        conOut.text = "J.A.R.V.I.S.: ${items.size} elements on screen:\n\n$list"
+        if (ttsOk) tts?.speak(
+            "I found ${items.size} elements on your screen, sir.",
+            TextToSpeech.QUEUE_FLUSH, null, "scr"
+        )
+    }
+
+    private fun voiceIn() {
+        try {
+            val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to J.A.R.V.I.S.")
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, 300)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Voice unavailable—type instead!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req == 300 && res == RESULT_OK) {
+            val s = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!s.isNullOrBlank()) runCmd(s)
+        }
+    }
+
+    override fun onInit(s: Int) {
+        if (s == TextToSpeech.SUCCESS) {
+            if (tts?.setLanguage(Locale.UK) == TextToSpeech.LANG_MISSING_DATA) {
+                tts?.setLanguage(Locale.US)
+            }
+            tts?.setPitch(0.92f)
+            tts?.setSpeechRate(1.05f)
+            ttsOk = true
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+
+    private fun refresh() {
+        val ov = Settings.canDrawOverlays(this)
+        val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val fil = FileFinder(this).hasStorageAccess()
+        val acc = JarvisAccessibilityService.instance != null
+        fun m(b: Boolean) = if (b) "●" else "○"
+        statL.text = "${m(ov)} Overlay  ${m(mic)} Mic  ${m(fil)} Files  ${m(acc)} Screen"
+
+        val active = memory.getActiveCommitments()
+        memL.text = if (active.isEmpty()) "No active reminders."
+        else active.joinToString("\n") { "• ${it.task}" }
+    }
+
+    private fun summon() {
+        if (!Settings.canDrawOverlays(this)) {
+            try {
+                startActivity(Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                ))
+            } catch (_: Exception) {
+                conOut.text = "J.A.R.V.I.S.: Your phone blocks overlays, sir. Use the command console above — it has all the same features!"
+            }
+            return
+        }
+        val need = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            need.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            need.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (need.isNotEmpty()) {
+            requestPermissions(need.toTypedArray(), 200)
+            return
+        }
+        tts?.stop()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(Intent(this, JarvisOverlayService::class.java))
+        } else {
+            startService(Intent(this, JarvisOverlayService::class.java))
+        }
+        moveTaskToBack(true)
+    }
+
+    override fun onRequestPermissionsResult(
+        req: Int, p: Array<out String>, g: IntArray
+    ) {
+        super.onRequestPermissionsResult(req, p, g)
+        refresh()
+        if (req == 200 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            summon()
+        }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        hh.removeCallbacksAndMessages(null)
+        exec.shutdownNow()
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+}
