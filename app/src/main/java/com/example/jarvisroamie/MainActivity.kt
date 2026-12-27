@@ -738,10 +738,1023 @@ class AiBrain(private val context: Context, private val memory: MemoryStore) {
             }
         }
 
-        if (cmd.startsWith("where is ") || cmd.startsWith("point to ") || cmd.startsWith("find button ") || cmd.startsWith("show me ")) {
+                  if (cmd.startsWith("where is ") || cmd.startsWith("point to ") || cmd.startsWith("find button ") || cmd.startsWith("show me ")) {
             val target = cmd.replace(Regex("^(where is|point to|find button|show me)\\s+(the\\s+)?"), "")
                 .replace(" button", "").trim()
             if (acc == null) return BrainResponse("Please enable J.A.R.V.I.S. On-Screen Helper in Accessibility settings first, sir.")
             val el = acc.findElement(target)
             return if (el != null) {
-                Br
+                BrainResponse("Right here, sir. Pointing at '${el.label}'.", pointExactXY = el.centerX to el.centerY)
+            } else {
+                BrainResponse("I scanned the screen, sir, but don't see '$target' right now.")
+            }
+        }
+
+        if (cmd.startsWith("click ") || cmd.startsWith("tap ") || cmd.startsWith("press ")) {
+            val target = cmd.replace(Regex("^(click|tap|press)\\s+(on\\s+)?(the\\s+)?"), "").trim()
+            if (acc == null) return BrainResponse("Please enable J.A.R.V.I.S. On-Screen Helper so I can tap buttons for you, sir.")
+            return if (acc.clickElementByLabel(target)) BrainResponse("Tapped '$target', sir.")
+            else BrainResponse("I couldn't find a clickable '$target' button on this screen.")
+        }
+
+        if (cmd == "go back" || cmd == "back") { acc?.goBack(); return BrainResponse("Going back, sir.") }
+        if (cmd == "go home" || cmd == "home screen") { acc?.goHome(); return BrainResponse("Returning home, sir.") }
+        if (cmd.contains("recent apps")) { acc?.openRecents(); return BrainResponse("Opening recent applications, sir.") }
+        if (cmd.contains("scroll down")) { acc?.scrollScreen(true); return BrainResponse("Scrolling down, sir.") }
+        if (cmd.contains("scroll up")) { acc?.scrollScreen(false); return BrainResponse("Scrolling up, sir.") }
+        if (cmd.contains("screenshot")) {
+            val ok = acc?.takeScreenshotAction() == true
+            return BrainResponse(if (ok) "Screenshot captured, sir." else "Enable On-Screen Helper to let me take screenshots.")
+        }
+
+        if (cmd.contains("flashlight on") || cmd.contains("torch on") || cmd.contains("turn on light") || cmd.contains("turn on the light")) {
+            return BrainResponse(actions.toggleFlashlight(true))
+        }
+        if (cmd.contains("flashlight off") || cmd.contains("torch off") || cmd.contains("turn off light") || cmd.contains("turn off the light")) {
+            return BrainResponse(actions.toggleFlashlight(false))
+        }
+        if (cmd.contains("volume up") || cmd.contains("louder")) return BrainResponse(actions.adjustVolume("UP"))
+        if (cmd.contains("volume down") || cmd.contains("quieter")) return BrainResponse(actions.adjustVolume("DOWN"))
+        if (cmd.contains("unmute")) return BrainResponse(actions.adjustVolume("UNMUTE"))
+        if (cmd.contains("mute")) return BrainResponse(actions.adjustVolume("MUTE"))
+        if (cmd.contains("max volume")) return BrainResponse(actions.adjustVolume("MAX"))
+
+        if (cmd == "pause" || cmd == "play" || cmd.contains("pause music") || cmd.contains("resume music")) {
+            return BrainResponse(actions.mediaControl("PLAY_PAUSE"))
+        }
+        if (cmd.contains("next song") || cmd.contains("next track") || cmd == "skip") return BrainResponse(actions.mediaControl("NEXT"))
+        if (cmd.contains("previous song") || cmd.contains("previous track")) return BrainResponse(actions.mediaControl("PREV"))
+
+        if (cmd.contains("timer")) return BrainResponse(actions.setTimer(cmd))
+        if (cmd.contains("alarm")) return BrainResponse(actions.setAlarm(cmd))
+        if (cmd.startsWith("add event ") || cmd.startsWith("schedule ")) {
+            val title = cmd.replace(Regex("^(add event|schedule)\\s+"), "")
+            return BrainResponse(actions.addCalendarEvent(title))
+        }
+        if (cmd.startsWith("copy ") && trimmedRaw.length > 5) {
+            return BrainResponse(actions.copyToClipboard(trimmedRaw.substring(5).trim()))
+        }
+        if (cmd.startsWith("navigate to ") || cmd.startsWith("directions to ")) {
+            val place = cmd.replace(Regex("^(navigate to|directions to)\\s+"), "")
+            return BrainResponse(actions.navigateTo(place))
+        }
+        if (cmd.startsWith("call ")) return BrainResponse(actions.dialNumber(cmd.removePrefix("call ")))
+        if (cmd.startsWith("text ") || cmd.startsWith("message ")) {
+            return BrainResponse(actions.composeSms("", cmd.removePrefix("text ").removePrefix("message ")))
+        }
+        if (cmd.startsWith("email ") || cmd.startsWith("send email")) {
+            return BrainResponse(actions.composeEmail(cmd.removePrefix("email ").removePrefix("send email").trim()))
+        }
+        if (cmd.contains("youtube")) {
+            val q = cmd.replace(Regex("(play|search|on youtube|youtube)"), "").trim()
+            actions.openUrl("https://www.youtube.com/results?search_query=${URLEncoder.encode(q, "UTF-8")}")
+            return BrainResponse("Searching YouTube for $q, sir.")
+        }
+        if (cmd.startsWith("search ") || cmd.startsWith("google ")) {
+            val q = cmd.removePrefix("search ").removePrefix("google ").trim()
+            actions.openUrl("https://www.google.com/search?q=${URLEncoder.encode(q, "UTF-8")}")
+            return BrainResponse("Searching the web for $q, sir.")
+        }
+
+        tryQuickMath(cmd)?.let { return BrainResponse(it) }
+
+        if (cmd.contains("battery") || cmd.contains("system status") || cmd.contains("diagnostics")) {
+            return BrainResponse(actions.getFullSystemDiagnostics())
+        }
+        if (cmd == "time" || cmd.contains("what time")) {
+            val t = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+            return BrainResponse("The time is $t, sir.")
+        }
+        if (cmd == "date" || cmd.contains("what day") || cmd.contains("today's date")) {
+            val d = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault()).format(Date())
+            return BrainResponse("Today is $d, sir.")
+        }
+
+        if (cmd.startsWith("remind me to ") || cmd.startsWith("i need to ") || cmd.startsWith("i'm going to ") || cmd.startsWith("i will ")) {
+            val mins = Regex("in (\\d+) minute").find(cmd)?.groupValues?.get(1)?.toIntOrNull() ?: 10
+            val task = trimmedRaw
+                .replace(Regex("(?i)^(remind me to|i need to|i'm going to|i will)\\s+"), "")
+                .replace(Regex("(?i)\\s+in \\d+ minutes?"), "")
+                .trim()
+            if (task.isNotEmpty()) {
+                memory.addCommitment(task, mins)
+                return BrainResponse("Noted, sir. I'll remember you said you'd $task, and remind you in $mins minutes.")
+            }
+        }
+        if (cmd.contains("what did i say") || cmd.contains("my reminders") || cmd.contains("my tasks")) {
+            val active = memory.getActiveCommitments()
+            return if (active.isEmpty()) BrainResponse("No active commitments, sir.")
+            else BrainResponse("You committed to: ${active.joinToString("; ") { it.task }}.")
+        }
+        if (cmd.startsWith("i finished ") || cmd.startsWith("done with ")) {
+            val target = cmd.removePrefix("i finished ").removePrefix("done with ").trim()
+            val ok = memory.markDoneByKeyword(target)
+            return BrainResponse(if (ok) "Marked '$target' complete, sir." else "Good job, sir.")
+        }
+
+        return null
+    }
+
+    private fun tryQuickMath(cmd: String): String? {
+        val normalized = cmd
+            .replace("what is ", "")
+            .replace("calculate ", "")
+            .replace("plus", "+")
+            .replace("minus", "-")
+            .replace("times", "*")
+            .replace("multiplied by", "*")
+            .replace("x", "*")
+            .replace("divided by", "/")
+            .trim()
+        val m = Regex("^(-?\\d+(?:\\.\\d+)?)\\s*([+\\-*/])\\s*(-?\\d+(?:\\.\\d+)?)$").find(normalized) ?: return null
+        val a = m.groupValues[1].toDoubleOrNull() ?: return null
+        val op = m.groupValues[2]
+        val b = m.groupValues[3].toDoubleOrNull() ?: return null
+        val res = when (op) {
+            "+" -> a + b
+            "-" -> a - b
+            "*" -> a * b
+            "/" -> if (b == 0.0) return "Cannot divide by zero, sir." else a / b
+            else -> return null
+        }
+        val formatted = if (res % 1.0 == 0.0) res.toLong().toString() else "%.2f".format(res)
+        return "The answer is $formatted, sir."
+    }
+
+    private fun handleOfflineHelpOrFallback(userInput: String): BrainResponse {
+        val cmd = userInput.lowercase(Locale.getDefault())
+        if (cmd.contains("help") || cmd.contains("do this") || cmd.contains("what's on my screen") || cmd.contains("how do i")) {
+            val acc = JarvisAccessibilityService.instance
+                ?: return BrainResponse("Turn on J.A.R.V.I.S. On-Screen Helper in my control panel so I can see your screen and help you, sir.")
+
+            val elements = acc.readScreenElements(45)
+            val words = cmd.split(Regex("\\s+")).filter { it.length >= 3 && it !in setOf("pls", "please", "help", "this", "how", "what", "the", "with") }
+            for (w in words) {
+                val match = elements.firstOrNull { it.clickable && it.label.lowercase(Locale.getDefault()).contains(w) }
+                    ?: elements.firstOrNull { it.label.lowercase(Locale.getDefault()).contains(w) }
+                if (match != null) {
+                    return BrainResponse(
+                        speech = "Try '${match.label}' right here, sir. Say 'click ${match.label}' if you want me to tap it.",
+                        pointExactXY = match.centerX to match.centerY
+                    )
+                }
+            }
+
+            val clickables = elements.filter { it.clickable }
+            if (clickables.isEmpty()) {
+                return BrainResponse("I see the screen, sir, but no labeled buttons stand out. Connect a free Groq or Gemini key in my panel for deeper guidance.")
+            }
+            val topButtons = clickables.take(4).joinToString(", ") { it.label }
+            val first = clickables.first()
+            return BrainResponse(
+                speech = "On this screen I see buttons like: $topButtons. Tell me 'click' or 'point to' any of them, sir.",
+                pointExactXY = first.centerX to first.centerY
+            )
+        }
+
+        return BrainResponse("I heard '$userInput', sir. Say 'open [app or file]', 'pls help me do this', 'where is [button]', or connect a free AI key in my panel.")
+    }
+
+    private fun callAiWithScreenVision(userInput: String, config: AiConfig): BrainResponse {
+        val activeTasks = memory.getActiveCommitments().joinToString("\n") { "- ${it.task}" }.ifBlank { "None" }
+        val acc = JarvisAccessibilityService.instance
+        val screenSummary = if (acc != null) {
+            val items = acc.readScreenElements(35)
+            "Current app: ${acc.getCurrentPackageName()}\nVisible UI elements [label | clickable | center (x,y)]:\n" +
+                items.joinToString("\n") { "- \"${it.label}\" | click=${it.clickable} | (${it.centerX},${it.centerY})" }
+        } else {
+            "On-screen vision not enabled."
+        }
+
+        val systemPrompt = """
+            You are J.A.R.V.I.S., a witty, loyal floating AI sidekick on the user's Android screen.
+            Keep replies short (1-2 clear spoken sentences) and address the user as "sir".
+            
+            User's remembered tasks:
+            $activeTasks
+            
+            Live screen elements right now:
+            $screenSummary
+            
+            When the user asks "pls help to do this" or asks how to do something on screen, look at the Live screen elements above, explain the exact next step, and attach an action tag at the END:
+            - Point directly at a button using its exact coordinates: [[POINT_XY: x, y]]
+            - Tap a button automatically if asked: [[CLICK: exact label]]
+            - Open an app or file: [[OPEN: name]]
+            - Remember a task: [[REMEMBER: short task | minutes]]
+        """.trimIndent()
+
+        val payload = JSONObject().apply {
+            put("model", config.model)
+            put("temperature", 0.5)
+            put("messages", JSONArray().apply {
+                put(JSONObject().put("role", "system").put("content", systemPrompt))
+                put(JSONObject().put("role", "user").put("content", userInput))
+            })
+        }
+
+        val conn = (URL(config.endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            if (config.apiKey.isNotBlank()) setRequestProperty("Authorization", "Bearer ${config.apiKey}")
+        }
+
+        OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+        val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+        val body = BufferedReader(InputStreamReader(stream)).use { it.readText() }
+        if (conn.responseCode !in 200..299) throw RuntimeException("HTTP ${conn.responseCode}")
+
+        var reply = JSONObject(body)
+            .getJSONArray("choices").getJSONObject(0)
+            .getJSONObject("message").getString("content").trim()
+
+        var exactPoint: Pair<Int, Int>? = null
+        Regex("\\[\\[POINT_XY:\\s*(\\d+)\\s*,\\s*(\\d+)\\s*]]").find(reply)?.let { m ->
+            exactPoint = m.groupValues[1].toInt() to m.groupValues[2].toInt()
+        }
+        Regex("\\[\\[CLICK:\\s*([^\\]]+)\\s*]]").find(reply)?.let { m ->
+            acc?.clickElementByLabel(m.groupValues[1].trim())
+        }
+        Regex("\\[\\[OPEN:\\s*([^\\]]+)\\s*]]").find(reply)?.let { m ->
+            actions.openAppOrFile(m.groupValues[1].trim())
+        }
+        Regex("\\[\\[REMEMBER:\\s*([^|\\]]+)\\|?\\s*(\\d*)\\s*]]").findAll(reply).forEach { m ->
+            memory.addCommitment(m.groupValues[1].trim(), m.groupValues[2].toIntOrNull() ?: 15)
+        }
+
+        reply = reply.replace(Regex("\\[\\[[^\\]]+]]"), "").trim()
+        return BrainResponse(speech = reply, pointExactXY = exactPoint)
+    }
+}
+// ============================================================================
+// 6. ANIMATED FLOATING ORB & POINTER VIEW
+// ============================================================================
+
+class JarvisAvatarView(context: Context) : View(context) {
+
+    enum class State { IDLE, LISTENING, THINKING, SPEAKING }
+    enum class PointDir { NONE, TOP, BOTTOM, LEFT, RIGHT }
+
+    var state: State = State.IDLE
+        set(value) { field = value; invalidate() }
+
+    var pointDir: PointDir = PointDir.NONE
+        set(value) { field = value; invalidate() }
+
+    private var pulse = 0f
+    private var spinAngle = 0f
+
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 6f
+    }
+    private val pointerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#FFAB00")
+    }
+
+    private val animator = ValueAnimator.ofFloat(0f, 360f).apply {
+        duration = 2800L
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            spinAngle = it.animatedValue as Float
+            pulse = (sin(Math.toRadians(spinAngle * 2.0)).toFloat() + 1f) / 2f
+            invalidate()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        animator.start()
+    }
+
+    override fun onDetachedFromWindow() {
+        animator.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val baseRadius = minOf(width, height) * 0.28f
+
+        val primaryColor = when (state) {
+            State.IDLE -> Color.parseColor("#00E5FF")
+            State.LISTENING -> Color.parseColor("#FF1744")
+            State.THINKING -> Color.parseColor("#FFAB00")
+            State.SPEAKING -> Color.parseColor("#00E676")
+        }
+
+        corePaint.color = primaryColor
+        corePaint.alpha = (60 + pulse * 70).toInt()
+        canvas.drawCircle(cx, cy, baseRadius * (1.25f + pulse * 0.18f), corePaint)
+
+        corePaint.color = Color.parseColor("#061320")
+        corePaint.alpha = 235
+        canvas.drawCircle(cx, cy, baseRadius, corePaint)
+
+        ringPaint.color = primaryColor
+        canvas.save()
+        canvas.rotate(spinAngle, cx, cy)
+        val r = baseRadius * 0.88f
+        canvas.drawArc(cx - r, cy - r, cx + r, cy + r, 0f, 110f, false, ringPaint)
+        canvas.drawArc(cx - r, cy - r, cx + r, cy + r, 180f, 110f, false, ringPaint)
+        canvas.restore()
+
+        corePaint.color = primaryColor
+        corePaint.alpha = 255
+        canvas.drawCircle(cx, cy, baseRadius * (0.35f + pulse * 0.1f), corePaint)
+
+        if (pointDir != PointDir.NONE) {
+            drawPointerArrow(canvas, cx, cy, baseRadius)
+        }
+    }
+
+    private fun drawPointerArrow(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+        val bounce = pulse * 14f
+        val path = Path()
+        val dist = radius * 1.35f + bounce
+        val size = 22f
+
+        when (pointDir) {
+            PointDir.TOP -> {
+                path.moveTo(cx, cy - dist - size)
+                path.lineTo(cx - size, cy - dist + 6f)
+                path.lineTo(cx + size, cy - dist + 6f)
+            }
+            PointDir.BOTTOM -> {
+                path.moveTo(cx, cy + dist + size)
+                path.lineTo(cx - size, cy + dist - 6f)
+                path.lineTo(cx + size, cy + dist - 6f)
+            }
+            PointDir.LEFT -> {
+                path.moveTo(cx - dist - size, cy)
+                path.lineTo(cx - dist + 6f, cy - size)
+                path.lineTo(cx - dist + 6f, cy + size)
+            }
+            PointDir.RIGHT -> {
+                path.moveTo(cx + dist + size, cy)
+                path.lineTo(cx + dist - 6f, cy - size)
+                path.lineTo(cx + dist - 6f, cy + size)
+            }
+            PointDir.NONE -> return
+        }
+        path.close()
+        canvas.drawPath(path, pointerPaint)
+    }
+}
+// ============================================================================
+// 7. FLOATING OVERLAY SERVICE (ANDROID 6.0+ COMPATIBLE)
+// ============================================================================
+
+class JarvisOverlayService : Service(), TextToSpeech.OnInitListener {
+
+    private lateinit var windowManager: WindowManager
+    private lateinit var overlayRoot: LinearLayout
+    private lateinit var avatarView: JarvisAvatarView
+    private lateinit var speechBubble: TextView
+    private lateinit var layoutParams: WindowManager.LayoutParams
+
+    private lateinit var memory: MemoryStore
+    private lateinit var brain: AiBrain
+    private lateinit var tts: TextToSpeech
+    private var speechRecognizer: SpeechRecognizer? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val aiExecutor = Executors.newSingleThreadExecutor()
+
+    private var screenWidth = 1080
+    private var screenHeight = 2200
+    private var isDragging = false
+
+    private val hideBubbleRunnable = Runnable {
+        if (::speechBubble.isInitialized) speechBubble.visibility = View.GONE
+        if (::avatarView.isInitialized) avatarView.pointDir = JarvisAvatarView.PointDir.NONE
+    }
+
+    private val roamRunnable = object : Runnable {
+        override fun run() {
+            if (!isDragging && avatarView.state == JarvisAvatarView.State.IDLE) {
+                val targetX = if (Random.nextBoolean()) dp(12) else (screenWidth - dp(116)).coerceAtLeast(dp(12))
+                val targetY = Random.nextInt(dp(120), (screenHeight - dp(260)).coerceAtLeast(dp(200)))
+                glideTo(targetX, targetY)
+            }
+            mainHandler.postDelayed(this, 16_000L)
+        }
+    }
+
+    private val reminderCheckRunnable = object : Runnable {
+        override fun run() {
+            val due = memory.getDueReminders()
+            if (due.isNotEmpty() && avatarView.state == JarvisAvatarView.State.IDLE) {
+                val item = due.first()
+                memory.markReminded(item.id)
+                glideTo(screenWidth / 2 - dp(48), dp(160))
+                avatarView.pointDir = JarvisAvatarView.PointDir.BOTTOM
+                speak("Pardon me, sir. Earlier you said you would ${item.task}. How is it coming along?")
+            }
+            mainHandler.postDelayed(this, 30_000L)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        startAsForeground()
+
+        memory = MemoryStore(this)
+        brain = AiBrain(this, memory)
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        val metrics = resources.displayMetrics
+        screenWidth = metrics.widthPixels
+        screenHeight = metrics.heightPixels
+
+        tts = TextToSpeech(this, this)
+        setupSpeechRecognizer()
+        createFloatingOverlay()
+
+        mainHandler.postDelayed(roamRunnable, 12_000L)
+        mainHandler.postDelayed(reminderCheckRunnable, 15_000L)
+    }
+
+    private fun startAsForeground() {
+        val channelId = "jarvis_roamie_channel"
+        val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(channelId, "J.A.R.V.I.S. Floating Sidekick", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            Notification.Builder(this, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+            .setContentTitle("J.A.R.V.I.S. is living on your screen")
+            .setContentText("Tap the floating orb anytime to talk.")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(101, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(101, notification)
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createFloatingOverlay() {
+        overlayRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+        speechBubble = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            maxWidth = dp(220)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E6071726"))
+                setStroke(dp(1), Color.parseColor("#00E5FF"))
+                cornerRadius = dp(14).toFloat()
+            }
+            visibility = View.GONE
+        }
+
+        avatarView = JarvisAvatarView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(96), dp(96))
+        }
+
+        overlayRoot.addView(speechBubble)
+        overlayRoot.addView(avatarView)
+
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        layoutParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = screenWidth - dp(116)
+            y = screenHeight / 3
+        }
+
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+
+        avatarView.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    isDragging = true
+                    initialX = layoutParams.x
+                    initialY = layoutParams.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    layoutParams.x = (initialX + (event.rawX - initialTouchX).toInt()).coerceIn(0, (screenWidth - dp(96)).coerceAtLeast(0))
+                    layoutParams.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceIn(0, (screenHeight - dp(96)).coerceAtLeast(0))
+                    windowManager.updateViewLayout(overlayRoot, layoutParams)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    isDragging = false
+                    if (abs(event.rawX - initialTouchX) < 18 && abs(event.rawY - initialTouchY) < 18) {
+                        onAvatarTapped()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        windowManager.addView(overlayRoot, layoutParams)
+    }
+
+    private fun onAvatarTapped() {
+        avatarView.pointDir = JarvisAvatarView.PointDir.NONE
+        if (speechRecognizer == null) {
+            speak("Voice recognition service is unavailable on this device, sir. Please use the type bar inside my app.")
+            return
+        }
+        if (avatarView.state == JarvisAvatarView.State.LISTENING) {
+            speechRecognizer?.stopListening()
+            avatarView.state = JarvisAvatarView.State.IDLE
+            hideBubbleDelayed(1500)
+            return
+        }
+        tts.stop()
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+        }
+        speechRecognizer?.startListening(intent)
+    }
+
+    private fun setupSpeechRecognizer() {
+        try {
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) return
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+                setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        avatarView.state = JarvisAvatarView.State.LISTENING
+                        showBubble("Listening, sir...")
+                    }
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {
+                        avatarView.state = JarvisAvatarView.State.THINKING
+                        showBubble("Thinking...")
+                    }
+                    override fun onError(error: Int) {
+                        avatarView.state = JarvisAvatarView.State.IDLE
+                        showBubble("Didn't catch that, sir.")
+                        hideBubbleDelayed(2500)
+                    }
+                    override fun onResults(results: Bundle?) {
+                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        if (!spoken.isNullOrBlank()) handleUserSpeech(spoken)
+                        else {
+                            avatarView.state = JarvisAvatarView.State.IDLE
+                            hideBubbleDelayed(1500)
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+            }
+        } catch (_: Exception) {
+            speechRecognizer = null
+        }
+    }
+
+    private fun handleUserSpeech(spokenText: String) {
+        avatarView.state = JarvisAvatarView.State.THINKING
+        showBubble("“$spokenText”")
+
+        aiExecutor.execute {
+            val response = brain.think(spokenText)
+            mainHandler.post {
+                response.pointExactXY?.let { (bx, by) -> moveAndPointAtExactCoordinates(bx, by) }
+                    ?: response.pointTarget?.let { moveAndPoint(it) }
+                speak(response.speech)
+            }
+        }
+    }
+
+    private fun moveAndPoint(target: String) {
+        when (target) {
+            "TOP" -> { glideTo(screenWidth / 2 - dp(48), dp(140)); avatarView.pointDir = JarvisAvatarView.PointDir.TOP }
+            "BOTTOM" -> { glideTo(screenWidth / 2 - dp(48), screenHeight - dp(260)); avatarView.pointDir = JarvisAvatarView.PointDir.BOTTOM }
+            "LEFT" -> { glideTo(dp(32), screenHeight / 2 - dp(48)); avatarView.pointDir = JarvisAvatarView.PointDir.LEFT }
+            "RIGHT" -> { glideTo(screenWidth - dp(128), screenHeight / 2 - dp(48)); avatarView.pointDir = JarvisAvatarView.PointDir.RIGHT }
+            "CENTER" -> { glideTo(screenWidth / 2 - dp(48), screenHeight / 2 - dp(48)); avatarView.pointDir = JarvisAvatarView.PointDir.NONE }
+        }
+    }
+
+    private fun moveAndPointAtExactCoordinates(buttonX: Int, buttonY: Int) {
+        val orbSize = dp(96)
+        if (buttonX > screenWidth / 2) {
+            val tx = (buttonX - orbSize - dp(36)).coerceAtLeast(dp(12))
+            val ty = (buttonY - orbSize / 2).coerceIn(dp(80), (screenHeight - orbSize - dp(80)).coerceAtLeast(dp(80)))
+            glideTo(tx, ty)
+            avatarView.pointDir = JarvisAvatarView.PointDir.RIGHT
+        } else {
+            val tx = (buttonX + dp(36)).coerceAtMost((screenWidth - orbSize - dp(12)).coerceAtLeast(dp(12)))
+            val ty = (buttonY - orbSize / 2).coerceIn(dp(80), (screenHeight - orbSize - dp(80)).coerceAtLeast(dp(80)))
+            glideTo(tx, ty)
+            avatarView.pointDir = JarvisAvatarView.PointDir.LEFT
+        }
+    }
+
+    private fun glideTo(targetX: Int, targetY: Int) {
+        val startX = layoutParams.x
+        val startY = layoutParams.y
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 650L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                layoutParams.x = (startX + (targetX - startX) * f).toInt()
+                layoutParams.y = (startY + (targetY - startY) * f).toInt()
+                if (overlayRoot.isAttachedToWindow) {
+                    windowManager.updateViewLayout(overlayRoot, layoutParams)
+                }
+            }
+            start()
+        }
+    }
+
+    private fun speak(text: String) {
+        avatarView.state = JarvisAvatarView.State.SPEAKING
+        showBubble(text)
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_speech")
+    }
+
+    private fun showBubble(text: String) {
+        mainHandler.removeCallbacks(hideBubbleRunnable)
+        speechBubble.text = text
+        speechBubble.visibility = View.VISIBLE
+    }
+
+    private fun hideBubbleDelayed(delayMs: Long) {
+        mainHandler.removeCallbacks(hideBubbleRunnable)
+        mainHandler.postDelayed(hideBubbleRunnable, delayMs)
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val res = tts.setLanguage(Locale.UK)
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts.setLanguage(Locale.US)
+            }
+            tts.setPitch(0.92f)
+            tts.setSpeechRate(1.05f)
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    mainHandler.post {
+                        avatarView.state = JarvisAvatarView.State.IDLE
+                        hideBubbleDelayed(3500)
+                    }
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    mainHandler.post { avatarView.state = JarvisAvatarView.State.IDLE }
+                }
+            })
+            speak("J.A.R.V.I.S. online and at your side, sir. Tap me anytime.")
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        aiExecutor.shutdownNow()
+        speechRecognizer?.destroy()
+        tts.stop()
+        tts.shutdown()
+        if (::overlayRoot.isInitialized && overlayRoot.isAttachedToWindow) {
+            windowManager.removeView(overlayRoot)
+        }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
+// ============================================================================
+// 8. MAIN CONTROL PANEL + IN-APP FALLBACK CONSOLE
+// ============================================================================
+
+class MainActivity : Activity(), TextToSpeech.OnInitListener {
+
+    private lateinit var memory: MemoryStore
+    private lateinit var brain: AiBrain
+    private lateinit var statusView: TextView
+    private lateinit var consoleOutput: TextView
+    private lateinit var memoryListView: TextView
+    private var inAppTts: TextToSpeech? = null
+    private var ttsReady = false
+    private val inAppExecutor = Executors.newSingleThreadExecutor()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        memory = MemoryStore(this)
+        brain = AiBrain(this, memory)
+        inAppTts = TextToSpeech(this, this)
+
+        val root = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#040A12")) }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(44, 56, 44, 56)
+        }
+        root.addView(layout)
+
+        fun label(text: String, size: Float = 14f, color: String = "#00E5FF") = TextView(this).apply {
+            this.text = text
+            textSize = size
+            setTextColor(Color.parseColor(color))
+            setPadding(0, 20, 0, 8)
+        }
+
+        fun input(hintText: String, initial: String) = EditText(this).apply {
+            hint = hintText
+            setText(initial)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setBackgroundColor(Color.parseColor("#0A1929"))
+            setPadding(24, 20, 24, 20)
+        }
+
+        fun styledButton(text: String, bgHex: String, onClick: () -> Unit) = Button(this).apply {
+            this.text = text
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.parseColor(bgHex))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 16 }
+            setOnClickListener { onClick() }
+        }
+
+        layout.addView(label("J.A.R.V.I.S. • ANDROID", 24f, "#00E5FF"))
+        statusView = label("", 12f, "#B0BEC5")
+        layout.addView(statusView)
+
+        layout.addView(label("DIRECT COMMAND CONSOLE (VOICE OR TYPE)", 14f, "#00E5FF"))
+        val commandInput = input("e.g. open spotify / open file resume / system status", "")
+        layout.addView(commandInput)
+
+        layout.addView(styledButton("RUN COMMAND", "#00E676") {
+            val txt = commandInput.text.toString().trim()
+            if (txt.isNotEmpty()) {
+                executeInAppCommand(txt)
+                commandInput.setText("")
+            }
+        })
+
+        layout.addView(styledButton("TAP TO SPEAK (IN-APP)", "#29B6F6") {
+            launchVoicePopup()
+        })
+
+        consoleOutput = label("Ready, sir. Summon the floating orb below or enter a command above.", 13f, "#FFFFFF")
+        layout.addView(consoleOutput)
+
+        layout.addView(label("FLOATING ROAMIE CONTROLS", 14f, "#00E5FF"))
+        layout.addView(styledButton("SUMMON FLOATING J.A.R.V.I.S.", "#00E5FF") { summonJarvis() })
+        layout.addView(styledButton("DISMISS J.A.R.V.I.S.", "#FF5252") {
+            stopService(Intent(this, JarvisOverlayService::class.java))
+            Toast.makeText(this, "J.A.R.V.I.S. dismissed.", Toast.LENGTH_SHORT).show()
+        })
+
+        layout.addView(styledButton("GRANT ALL FILES ACCESS (OPEN ANY FILE)", "#FFD54F") {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
+            } else {
+                requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 201)
+            }
+        })
+
+        layout.addView(styledButton("ENABLE ON-SCREEN HELPER (PLS HELP MODE)", "#B388FF") {
+            Toast.makeText(this, "Turn ON 'J.A.R.V.I.S. On-Screen Helper'", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+
+        layout.addView(label("YOUR CHOICE OF AI (OPTIONAL • 100% FREE)", 14f, "#00E5FF"))
+        val presets = listOf(
+            "OFFLINE (Built-in, No Key Needed)",
+            "GROQ (Free Fast Cloud - Llama 3.3)",
+            "GEMINI (Google Free Tier - 2.0 Flash)",
+            "OLLAMA (100% Free Local PC via Wi-Fi)",
+            "CUSTOM (OpenRouter / Any OpenAI API)"
+        )
+        val spinner = Spinner(this).apply {
+            setBackgroundColor(Color.parseColor("#0A1929"))
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, presets)
+        }
+        layout.addView(spinner)
+
+        val currentConfig = memory.getAiConfig()
+        val endpointInput = input("API Endpoint URL", currentConfig.endpoint)
+        val modelInput = input("Model Name", currentConfig.model)
+        val keyInput = input("API Key (blank for Offline/Ollama)", currentConfig.apiKey)
+
+        layout.addView(styledButton("AUTO-FILL SELECTED PROVIDER", "#80CBC4") {
+            when (spinner.selectedItemPosition) {
+                0 -> { endpointInput.setText(""); modelInput.setText("") }
+                1 -> {
+                    endpointInput.setText("https://api.groq.com/openai/v1/chat/completions")
+                    modelInput.setText("llama-3.3-70b-versatile")
+                }
+                2 -> {
+                    endpointInput.setText("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+                    modelInput.setText("gemini-2.0-flash")
+                }
+                3 -> {
+                    endpointInput.setText("http://192.168.1.100:11434/v1/chat/completions")
+                    modelInput.setText("llama3.2")
+                }
+                4 -> {
+                    endpointInput.setText("https://openrouter.ai/api/v1/chat/completions")
+                    modelInput.setText("meta-llama/llama-3.3-70b-instruct:free")
+                }
+            }
+        })
+
+        layout.addView(label("Endpoint URL", 12f, "#90A4AE"))
+        layout.addView(endpointInput)
+        layout.addView(label("Model", 12f, "#90A4AE"))
+        layout.addView(modelInput)
+        layout.addView(label("API Key", 12f, "#90A4AE"))
+        layout.addView(keyInput)
+
+        layout.addView(styledButton("SAVE AI CONFIGURATION", "#00E676") {
+            val mode = when (spinner.selectedItemPosition) {
+                0 -> "OFFLINE"
+                1 -> "GROQ"
+                2 -> "GEMINI"
+                3 -> "OLLAMA"
+                else -> "CUSTOM"
+            }
+            memory.saveAiConfig(
+                AiConfig(mode, endpointInput.text.toString(), keyInput.text.toString(), modelInput.text.toString())
+            )
+            Toast.makeText(this, "AI Brain saved ($mode)!", Toast.LENGTH_SHORT).show()
+        })
+
+        layout.addView(label("REMEMBERED COMMITMENTS", 14f, "#00E5FF"))
+        memoryListView = label("", 13f, "#FFFFFF")
+        layout.addView(memoryListView)
+
+        layout.addView(styledButton("CLEAR ALL COMMITMENTS", "#FFAB00") {
+            memory.clearAllCommitments()
+            refreshDashboard()
+        })
+
+        setContentView(root)
+        refreshDashboard()
+    }
+
+    private fun executeInAppCommand(text: String) {
+        consoleOutput.text = "YOU: $text\nJ.A.R.V.I.S.: Processing..."
+        inAppExecutor.execute {
+            val response = brain.think(text)
+            runOnUiThread {
+                consoleOutput.text = "YOU: $text\nJ.A.R.V.I.S.: ${response.speech}"
+                if (ttsReady) {
+                    inAppTts?.speak(response.speech, TextToSpeech.QUEUE_FLUSH, null, "in_app_tts")
+                }
+                refreshDashboard()
+            }
+        }
+    }
+
+    private fun launchVoicePopup() {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to J.A.R.V.I.S.")
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, 300)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Voice input unavailable—type your command above instead!", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 300 && resultCode == RESULT_OK) {
+            val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) executeInAppCommand(spoken)
+        }
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val res = inAppTts?.setLanguage(Locale.UK)
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                inAppTts?.setLanguage(Locale.US)
+            }
+            inAppTts?.setPitch(0.92f)
+            inAppTts?.setSpeechRate(1.05f)
+            ttsReady = true
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshDashboard()
+    }
+
+    private fun refreshDashboard() {
+        val overlayOk = Settings.canDrawOverlays(this)
+        val micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val filesOk = FileFinder(this).hasStorageAccess()
+        val helperOk = JarvisAccessibilityService.instance != null
+
+        fun mark(ok: Boolean) = if (ok) "ON" else "OFF"
+        statusView.text = "Overlay: ${mark(overlayOk)}  •  Mic: ${mark(micOk)}  •  All Files: ${mark(filesOk)}  •  Screen Helper: ${mark(helperOk)}"
+
+        val active = memory.getActiveCommitments()
+        memoryListView.text = if (active.isEmpty()) {
+            "No active reminders.\nSay: “I'm going to stretch in 5 minutes”"
+        } else {
+            active.joinToString("\n") { "• ${it.task}" }
+        }
+    }
+
+    private fun summonJarvis() {
+        if (!Settings.canDrawOverlays(this)) {
+            try {
+                Toast.makeText(this, "Enable 'Display over other apps' for J.A.R.V.I.S.", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Floating overlays aren't allowed on this phone—use the in-app console above!", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+
+        val needed = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (needed.isNotEmpty()) {
+            requestPermissions(needed.toTypedArray(), 200)
+            return
+        }
+
+        inAppTts?.stop()
+        val serviceIntent = Intent(this, JarvisOverlayService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
+        moveTaskToBack(true)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        refreshDashboard()
+        if (requestCode == 200 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            summonJarvis()
+        }
+    }
+
+    override fun onDestroy() {
+        inAppExecutor.shutdownNow()
+        inAppTts?.stop()
+        inAppTts?.shutdown()
+        super.onDestroy()
+    }
+}
+
+                
