@@ -187,13 +187,26 @@ class MemoryStore(context: Context) {
 
     fun getUserName(): String = prefs.getString("user_name", "") ?: ""
 
-    fun savePreference(key: String, value: String) {
+       fun savePreference(key: String, value: String) {
         val preferences = getPreferences().toMutableMap()
-        preferences[key.lowercase(Locale.getDefault()).trim()] = value.trim()
+
+        preferences[
+            key.lowercase(Locale.getDefault()).trim()
+        ] = value.trim()
+
+        val preferencesJson = JSONObject()
+
+        preferences.forEach { (preferenceKey, preferenceValue) ->
+            preferencesJson.put(preferenceKey, preferenceValue)
+        }
+
         prefs.edit()
-            .putString("user_preferences", JSONObject(preferences).toString())
+            .putString(
+                "user_preferences",
+                preferencesJson.toString()
+            )
             .apply()
-    }
+       }
 
     fun getPreferences(): Map<String, String> {
         val json = JSONObject(
