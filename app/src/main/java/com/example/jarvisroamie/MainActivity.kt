@@ -3554,23 +3554,27 @@ class MainActivity :
             setOnClickListener { action() }
         }
 
-        fun panel(): LinearLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(16))
+              fun panel(): LinearLayout {
+            val panelLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(16), dp(20), dp(16))
 
-            background = GradientDrawable().apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(16)
+                }
+            }
+
+            panelLayout.background = GradientDrawable().apply {
                 setColor(panelColor)
                 setStroke(dp(1), border)
                 cornerRadius = dp(16).toFloat()
             }
 
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(16)
-            }
-        }
+            return panelLayout
+              }
                 // Header and status.
         layout.addView(
             label(
