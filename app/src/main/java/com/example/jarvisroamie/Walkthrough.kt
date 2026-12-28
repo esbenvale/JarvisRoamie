@@ -1,47 +1,58 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// snap() and the 0-1000 grid are ported from KenKaiii/Roamies (showcase/tauri/sidecar/pointing.mjs),
-// modified for Android, December 2026.
+// snap() and the 0-1000 grid are adapted from KenKaiii/Roamies for Android.
 package com.example.jarvisroamie
 
 import android.accessibilityservice.AccessibilityService
-import android.content.Context
-import android.content.Intent
-import android.graphics.*
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.view.*
-import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
-import android.widget.*
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.abs
 
-/** The real control a model's box was meant for: best overlap among controls of about the same size. */
+/** Snap a model's box to the best overlapping real control of a similar size. */
 fun snap(box: Rect, controls: List<Rect>): Rect {
-    val area = box.width().toFloat() * box.height()
+    if (box.isEmpty) return box
+    val area = box.width().toDouble() * box.height().toDouble()
+    if (area <= 0.0) return box
     var best = box
-    var bestFit = 0.35f
-    for (c in controls) {
-        val other = c.width().toFloat() * c.height()
-        if (area <= 0 || other / area !in 0.4f..2.5f) continue
+    var bestFit = 0.35
+    for (control in controls) {
+        if (control.isEmpty) continue
+        val other = control.width().toDouble() * control.height().toDouble()
+        if (other <= 0.0 || other / area !in 0.4..2.5) continue
         val overlap = Rect()
-        if (!overlap.setIntersect(box, c)) continue
-        val shared = overlap.width().toFloat() * overlap.height()
-        val fit = shared / (area + other - shared)
+        if (!overlap.setIntersect(box, control)) continue
+        val shared = overlap.width().toDouble() * overlap.height().toDouble()
+        val union = area + other - shared
+        if (union <= 0.0) continue
+        val fit = shared / union
         if (fit > bestFit) {
             bestFit = fit
-            best = c
+            best = control
         }
     }
     return best
 }
 
-private class LoopView(context: Context, private val target: Rect) : View(context) {
+private class LoopView(context: android.content.Context, private val target: Rect) : View(context) {
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.CYAN
         style = Paint.Style.STROKE
         strokeWidth = 8f
     }
 
-    override fun onDraw(canvas: Canvas) {
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
         val at = IntArray(2)
         getLocationOnScreen(at)
         val loop = RectF(target)
@@ -51,40 +62,28 @@ private class LoopView(context: Context, private val target: Rect) : View(contex
     }
 }
 
-/** Labelled controls in other apps, even while our orb has the focus. */
+/** Labelled controls from application windows, including while the orb has focus. */
 fun appControls(service: AccessibilityService): List<Pair<String, Rect>> {
-    val found = mutableListOf<Pair<String, Rect>>()
-    fun visit(node: AccessibilityNodeInfo?) {
-        if (node == null || found.size >= 400) return
-        val label = listOfNotNull(node.text, node.contentDescription).joinToString(" ")
-        if (node.isVisibleToUser && label.isNotBlank()) {
-            val bounds = Rect()
-            node.getBoundsInScreen(bounds)
-            if (!bounds.isEmpty) found.add(label to bounds)
-        }
-        for (i in 0 until node.childCount) visit(node.getChild(i))
-    }
-    val roots = service.windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNull { it.root }
-    val others = roots.filter { it.packageName != service.packageName }
-    others.ifEmpty { roots }.forEach { visit(it) }
-    return found
+    return if (service is JarvisAccessibilityService) {
+        service.readScreenElements(400).map { it.label to it.bounds }
+    } else emptyList()
 }
 
-private val POINT = Regex("^(where is|point to|point at|find button|show me)\\s+(the\\s+)?", RegexOption.IGNORE_CASE)
-
 fun startPointing(command: String): Boolean {
-    val text = command.trim().trimEnd('?', '.', '!')
-    val match = POINT.find(text) ?: return false
-    val target = text.substring(match.value.length).replace(" button", "", true).trim()
+    val target = Commands.parsePointTarget(command) ?: return false
     val service = JarvisAccessibilityService.instance ?: return false
     Guide.clear()
-    // Give the keyboard time to close before reading positions.
     Handler(Looper.getMainLooper()).postDelayed({
         val hits = appControls(service).filter { it.first.contains(target, true) }
-        val hit = hits.minByOrNull { it.first.length }
-        Guide.show(service, hit?.second, if (hit != null) "Right here, sir: ${hit.first}" else
-            "I can't see '$target' on this screen, sir.", null)
-    }, 600)
+        val hit = hits.firstOrNull { it.first.equals(target, true) }
+            ?: hits.minByOrNull { it.first.length }
+        Guide.show(
+            service,
+            hit?.second,
+            if (hit != null) "Right here: ${hit.first}" else "I can't see '$target' on this screen.",
+            null
+        )
+    }, 350L)
     return true
 }
 
@@ -94,18 +93,23 @@ object Guide {
     fun clear() {
         val service = JarvisAccessibilityService.instance
         val manager = service?.getSystemService(WindowManager::class.java)
-        views.forEach { try { manager?.removeView(it) } catch (_: Exception) {} }
+        views.forEach { view ->
+            try { manager?.removeView(view) } catch (_: Exception) { }
+        }
         views.clear()
     }
 
     fun show(service: AccessibilityService, box: Rect?, message: String, goal: String?) {
         clear()
-        val manager = service.getSystemService(WindowManager::class.java)
+        val manager = service.getSystemService(WindowManager::class.java) ?: return
         fun params(width: Int, height: Int, flags: Int) = WindowManager.LayoutParams(
-            width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+            width,
+            height,
+            overlayType(),
+            flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
         )
-        if (box != null) {
+        if (box != null && !box.isEmpty) {
             val controls = appControls(service).map { it.second }
             val loop = LoopView(service, snap(box, controls))
             manager.addView(loop, params(-1, -1,
@@ -124,20 +128,30 @@ object Guide {
             textSize = 16f
             setTextColor(Color.WHITE)
         })
-        if (goal != null) panel.addView(Button(service).apply {
-            text = "Next step"
-            setOnClickListener {
-                clear()
-                startScreenExplain(service, "walk me through $goal")
-            }
-        })
+        if (goal != null) {
+            panel.addView(Button(service).apply {
+                text = "Next step"
+                setOnClickListener {
+                    clear()
+                    startScreenExplain(service, "walk me through $goal")
+                }
+            })
+        }
         panel.addView(Button(service).apply {
             text = "Stop"
             setOnClickListener { clear() }
         })
-        // Keep the panel at the opposite end from the loop.
         val low = box != null && box.centerY() > service.resources.displayMetrics.heightPixels / 2
-        manager.addView(panel, params(-1, -2, 0).apply { gravity = if (low) Gravity.TOP else Gravity.BOTTOM })
+        manager.addView(panel, params(-1, -2, 0).apply {
+            gravity = if (low) Gravity.TOP else Gravity.BOTTOM
+        })
         views.add(panel)
+    }
+
+    private fun overlayType(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+    } else {
+        @Suppress("DEPRECATION")
+        WindowManager.LayoutParams.TYPE_PHONE
     }
 }

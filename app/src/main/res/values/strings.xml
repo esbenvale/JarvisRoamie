@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">J.A.R.V.I.S.</string>
+    <string name="accessibility_service_label">J.A.R.V.I.S. On-Screen Helper</string>
+    <string name="accessibility_service_description">Reads visible controls so J.A.R.V.I.S. can explain, point to, and explicitly tap them.</string>
+</resources>
