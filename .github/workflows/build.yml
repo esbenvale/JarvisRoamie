@@ -22,7 +22,19 @@ jobs:
           cache: gradle
 
       - name: Run unit tests and build debug APK with the checked-in wrapper
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+        shell: bash
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace > /tmp/jarvis-gradle.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            grep -E '(^e: |error:|FAILURE:|What went wrong|Execution failed|Could not|Exception|Caused by:)' /tmp/jarvis-gradle.log | head -n 80 | while IFS= read -r line; do
+              echo "::error::$line"
+            done || true
+          fi
+          cat /tmp/jarvis-gradle.log
+          exit "$status"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
